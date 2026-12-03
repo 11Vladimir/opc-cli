@@ -144,6 +144,48 @@ def test_rm_deletes_with_yes(monkeypatch):
     assert "Deleted" in result.stdout
 
 
+def test_rm_skips_missing_sessions(monkeypatch):
+    sessions = {"data": [{"id": "ses_abc111", "title": "First"}]}
+    deleted: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "DELETE":
+            deleted.append(request.url.path)
+            return httpx.Response(204)
+        return httpx.Response(200, json=sessions)
+
+    _patch_service(monkeypatch, handler)
+
+    result = runner.invoke(cli.app, ["rm", "-y", "ses_zzz", "ses_abc"])
+
+    assert result.exit_code == 0
+    assert deleted == ["/api/session/ses_abc111"]
+    assert "Skipped" in result.stdout
+    assert "ses_zzz" in result.stdout
+
+
+def test_rm_skips_missing_full_id(monkeypatch):
+    full = "ses_" + "a" * 26
+    missing = "ses_" + "z" * 26
+    sessions = {"data": [{"id": full}]}
+    deleted: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "DELETE":
+            deleted.append(request.url.path)
+            return httpx.Response(204)
+        return httpx.Response(200, json=sessions)
+
+    _patch_service(monkeypatch, handler)
+
+    result = runner.invoke(cli.app, ["rm", "-y", missing, full])
+
+    assert result.exit_code == 0
+    assert deleted == [f"/api/session/{full}"]
+    assert "Skipped" in result.stdout
+    assert missing in result.stdout
+
+
 def test_clean_deletes_empty_sessions(monkeypatch):
     sessions = {
         "data": [
@@ -904,7 +946,10 @@ def test_archive_progress_branch(monkeypatch):
 
 def test_rm_prompt_truncates_many_ids(monkeypatch):
     ids = [f"ses_{i:026d}" for i in range(6)]
-    _patch_service(monkeypatch, lambda request: httpx.Response(200, json={"data": []}))
+    _patch_service(
+        monkeypatch,
+        lambda request: httpx.Response(200, json={"data": [{"id": i} for i in ids]}),
+    )
 
     result = runner.invoke(cli.app, ["rm", *ids], input="n\n")
 
