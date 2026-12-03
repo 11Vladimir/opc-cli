@@ -437,34 +437,45 @@ class OpenCodeClient:
         )["data"]
 
     def resolve_sessions(self, refs: list[str]) -> list[str]:
-        """Resolve one or more session ids or unique prefixes in a single fetch."""
-        all_ids: list[str] | None = None
+        """Resolve session ids or unique prefixes in a single fetch.
+
+        Refs that match no session are skipped; the result contains only
+        existing ids, deduplicated and in input order. An ambiguous prefix
+        still raises an error.
+        """
+        all_ids = sorted(session["id"] for session in self._all_sessions())
         resolved: list[str] = []
 
         for raw in refs:
             ref = raw.strip()
             if ref.startswith("ses_") and len(ref) >= SESSION_ID_LENGTH:
-                resolved.append(ref)
+                if ref in all_ids:
+                    resolved.append(ref)
                 continue
 
-            if all_ids is None:
-                all_ids = sorted(session["id"] for session in self._all_sessions())
-
             matches = [sid for sid in all_ids if sid.startswith(ref)]
-
-            if not matches:
-                raise OpenCodeError(f"No session id starts with {ref!r}.")
 
             if len(matches) > 1:
                 listing = "\n".join(f"  {match}" for match in matches[:8])
                 raise OpenCodeError(f"{ref!r} is ambiguous:\n{listing}")
-            resolved.append(matches[0])
+            if matches:
+                resolved.append(matches[0])
 
         return list(dict.fromkeys(resolved))
 
     def resolve_session(self, ref: str) -> str:
-        """Turn a full session id or a unique prefix into a full id."""
-        return self.resolve_sessions([ref])[0]
+        """Turn a full session id or a unique prefix into a full id.
+
+        Raise when the ref is ambiguous or matches no session.
+        """
+        ref = ref.strip()
+        if ref.startswith("ses_") and len(ref) >= SESSION_ID_LENGTH:
+            return ref
+
+        resolved = self.resolve_sessions([ref])
+        if not resolved:
+            raise OpenCodeError(f"No session id starts with {ref!r}.")
+        return resolved[0]
 
     def delete_session(self, session_id: str) -> None:
         """Delete a session permanently."""

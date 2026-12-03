@@ -126,6 +126,13 @@ def _describe_sessions(session_ids: list[str], limit: int = 5) -> str:
     return shown
 
 
+def _warn_skipped(refs: list[str], resolved: list[str]) -> None:
+    """Warn about refs that did not resolve to a session id."""
+    for ref in refs:
+        if not any(sid.startswith(ref.strip()) for sid in resolved):
+            console.print(f"[yellow]Skipped[/] {ref!r}: no matching session.")
+
+
 @app.command("rm", no_args_is_help=True)
 def rm(
     sessions: Annotated[
@@ -137,6 +144,11 @@ def rm(
     """Delete one or more sessions."""
     with client.OpenCodeClient.connect() as service:
         session_ids = service.resolve_sessions(sessions)
+        _warn_skipped(sessions, session_ids)
+
+        if not session_ids:
+            return
+
         prompt = f"Delete {len(session_ids)} session(s): {_describe_sessions(session_ids)}?"
 
         if not yes and not typer.confirm(prompt):
@@ -254,6 +266,7 @@ def _set_archived(sessions: list[str], *, archived: bool) -> None:
     progress_text = "archiving" if archived else "restoring"
     with client.OpenCodeClient.connect() as service:
         session_ids = service.resolve_sessions(sessions)
+        _warn_skipped(sessions, session_ids)
         bulk_apply(
             session_ids,
             lambda session_id: service.set_archived(session_id, archived=archived),

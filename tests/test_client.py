@@ -172,6 +172,24 @@ def test_resolve_session_not_found():
         service.resolve_session("ses_zzz")
 
 
+def test_resolve_sessions_skip_missing():
+    data = {"data": [{"id": "ses_abc111"}]}
+    with _service(lambda request: httpx.Response(200, json=data)) as service:
+        result = service.resolve_sessions(["ses_abc", "ses_zzz"])
+
+    assert result == ["ses_abc111"]
+
+
+def test_resolve_sessions_skip_missing_full_id():
+    full = "ses_" + "a" * 26
+    missing = "ses_" + "z" * 26
+    data = {"data": [{"id": full}]}
+    with _service(lambda request: httpx.Response(200, json=data)) as service:
+        result = service.resolve_sessions([full, missing])
+
+    assert result == [full]
+
+
 def test_delete_session():
     seen: list[tuple[str, str]] = []
 
